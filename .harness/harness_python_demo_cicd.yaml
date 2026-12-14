@@ -1,0 +1,85 @@
+pipeline:
+  id: harness_python_demo_cicd
+  name: harness python demo cicd
+  clone:
+    enabled: true
+    connector: connector_Github_38bc
+    repo: francislabs/harness-python-demo
+    ref:
+      type: branch
+      name: main
+  stages:
+    - id: build_and_test
+      name: Build and Test
+      runtime: cloud
+      platform:
+        os: linux
+        arch: amd64
+      clone:
+        enabled: true
+      steps:
+        - id: unit_tests
+          name: Python Unit Tests
+          run:
+            container:
+              image: python:3.12-alpine
+            shell: sh
+            script: |-
+              python3 -m unittest discover -v
+        - id: docker_build_and_smoke_test
+          name: Docker Build and Smoke Test
+          run:
+            shell: bash
+            script: |-
+              set -euo pipefail
+              IMAGE="harness-python-demo:<+pipeline.sequenceId>"
+              docker build -t "$IMAGE" .
+              docker run -d --name smoke-python-app -p 18080:8080 "$IMAGE"
+              trap 'docker rm -f smoke-python-app >/dev/null 2>&1 || true' EXIT
+              for i in $(seq 1 15); do
+                if curl -fsS http://127.0.0.1:18080/healthz >/dev/null; then
+                  break
+                fi
+                sleep 1
+              done
+              curl -fsS http://127.0.0.1:18080/healthz
+              echo ""
+              curl -fsS http://127.0.0.1:18080/api/info
+              echo ""
+    - id: deploy
+      name: Deploy
+      runtime:
+        kubernetes:
+          connector: k8s_fm
+          namespace: deploy-fm
+      platform:
+        os: linux
+        arch: amd64
+      service:
+        items:
+          - id: harness_python_demo
+      environment:
+        items:
+          - id: deploy_fm
+            deploy-to: k8s_fm_deploy_fm
+      steps:
+        - id: k8sDryRunStep
+          name: Kubernetes Dry Run
+          template:
+            uses: k8sDryRunStep
+        - id: k8sRollingDeployStep
+          name: Kubernetes Rolling Deploy
+          template:
+            uses: k8sRollingDeployStep
+      rollback:
+        - group:
+            steps:
+              - id: k8sRollingRollbackStep
+                name: Kubernetes Rolling Rollback
+                template:
+                  uses: k8sRollingRollbackStep
+          id: k8sRollingRollback
+          name: Kubernetes Rolling Rollback
+      on-failure:
+        errors: all
+        action: stage-rollback
