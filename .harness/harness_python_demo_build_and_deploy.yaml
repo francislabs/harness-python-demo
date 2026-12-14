@@ -37,9 +37,8 @@ pipeline:
     - id: deploy
       name: Deploy
       runtime:
-        kubernetes:
-          connector: k8s_fm
-          namespace: deploy-fm
+        delegate:
+          - harness-delegate
       platform:
         os: linux
         arch: amd64
