@@ -36,9 +36,7 @@ pipeline:
               docker run --rm "$IMAGE" python3 -m unittest discover -v
     - id: deploy
       name: Deploy
-      runtime:
-        delegate:
-          - harness-delegate
+      runtime: cloud
       platform:
         os: linux
         arch: amd64
